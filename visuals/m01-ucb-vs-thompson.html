@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Module 01 · UCB1 vs Thompson Sampling — SO-101 Grasp-Force Explorer</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --panel: #ffffff; --ink: #1e293b; --muted: #64748b; --line: #e2e8f0;
+    --ucb: #2563eb; --ts: #ea580c; --eps: #16a34a; --accent: #ff9d00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 14px 22px; background: linear-gradient(90deg, #1e293b, #334155); color: #fff; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  header p { margin: 4px 0 0; color: #cbd5e1; font-size: 0.9rem; }
+  header a { color: #fbbf24; }
+  .layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; padding: 16px; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  aside .panel + .panel { margin-top: 12px; }
+  h2 { font-size: 0.95rem; margin: 0 0 10px; }
+  .ctrl { margin-bottom: 11px; }
+  .ctrl label { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); margin-bottom: 3px; }
+  .ctrl label b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button { font: inherit; font-size: 0.85rem; padding: 7px 8px; border-radius: 7px; border: 1px solid #cbd5e1; background: #f8fafc; cursor: pointer; }
+  button:hover { background: #eef2f7; }
+  button.primary { background: var(--accent); border-color: #e58e00; color: #1e293b; font-weight: 600; }
+  .truth { font-size: 0.8rem; color: var(--muted); line-height: 1.45; }
+  .truth b { color: var(--ink); }
+  .check { display: flex; gap: 6px; align-items: center; font-size: 0.82rem; color: var(--muted); margin-bottom: 8px; }
+  main { display: grid; gap: 14px; min-width: 0; }
+  .arms { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .arm .ph { font-weight: 600; font-size: 0.9rem; display: flex; align-items: center; gap: 7px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .arm svg { width: 100%; height: auto; display: block; margin-top: 4px; }
+  .armtxt { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 2.6em; line-height: 1.35; }
+  .armtxt .ok { color: #15803d; font-weight: 600; } .armtxt .bad { color: #b91c1c; font-weight: 600; }
+  canvas { width: 100%; display: block; }
+  #cvRegret { height: 260px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 1200px) { .two { grid-template-columns: 1fr; } }
+  #cvUCB, #cvTS { height: 240px; }
+  .sub { font-size: 0.78rem; color: var(--muted); margin: -6px 0 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .explain { font-size: 0.88rem; line-height: 1.55; }
+  .explain code, .formula { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-family: "Cambria Math", "STIX Two Math", Georgia, serif; }
+  .formula { display: block; padding: 7px 10px; margin: 6px 0; font-size: 0.95rem; }
+  .status { font-size: 0.8rem; color: var(--muted); margin-top: 6px; min-height: 1.2em; }
+  kbd { border: 1px solid #cbd5e1; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 0.75rem; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>UCB1 vs Thompson Sampling: SO-101 Grasp-Force Explorer</h1>
+  <p>Module 01 / 02 interactive widget. Each bandit "arm" is a <code>gripper</code> closing-force preset on the Feetech STS3215 jaw servo. Too little force and the cube slips. Too much force and it gets crushed or the servo overloads. Which preset is best? &nbsp;·&nbsp; <a href="../modules/01-bandits-regret.md">Back to Module 01</a></p>
+</header>
+
+<div class="layout">
+  <aside>
+    <div class="panel">
+      <h2>Run</h2>
+      <div class="btns">
+        <button id="btnPlay" class="primary">▶ Play</button>
+        <button id="btnStep">Step ›</button>
+        <button id="btnReset">↺ Reset run</button>
+        <button id="btnTask">🎲 New task</button>
+      </div>
+      <div class="ctrl" style="margin-top:10px">
+        <label>Speed <b id="vSpeed"></b></label>
+        <input type="range" id="sSpeed" min="0" max="100" value="30" />
+      </div>
+      <div class="status">Shortcuts: <kbd>Space</kbd> play/pause · <kbd>→</kbd> step · <kbd>R</kbd> reset</div>
+    </div>
+
+    <div class="panel">
+      <h2>Task (environment)</h2>
+      <div class="ctrl"><label>Number of force presets K <b id="vK"></b></label><input type="range" id="sK" min="3" max="10" value="6" /></div>
+      <div class="ctrl"><label>Reward gap (peak − baseline) <b id="vAmp"></b></label><input type="range" id="sAmp" min="0.05" max="0.6" step="0.01" value="0.30" /></div>
+      <div class="ctrl"><label>Horizon T (grasp attempts) <b id="vT"></b></label><input type="range" id="sT" min="100" max="5000" step="100" value="1000" /></div>
+      <div class="truth" id="truth"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Algorithm hyperparameters</h2>
+      <div class="ctrl"><label>UCB exploration c <b id="vC"></b></label><input type="range" id="sC" min="0" max="3" step="0.01" value="1.41" /></div>
+      <div class="ctrl"><label>Thompson prior α₀ (successes) <b id="vA0"></b></label><input type="range" id="sA0" min="0.5" max="10" step="0.5" value="1" /></div>
+      <div class="ctrl"><label>Thompson prior β₀ (failures) <b id="vB0"></b></label><input type="range" id="sB0" min="0.5" max="10" step="0.5" value="1" /></div>
+      <label class="check"><input type="checkbox" id="cEps" checked /> Show ε-greedy baseline</label>
+      <div class="ctrl"><label>ε (exploration rate) <b id="vEps"></b></label><input type="range" id="sEps" min="0" max="0.5" step="0.01" value="0.10" /></div>
+    </div>
+
+    <div class="panel">
+      <h2>Monte Carlo average</h2>
+      <div class="ctrl"><label>Independent runs <b id="vRuns"></b></label><input type="range" id="sRuns" min="10" max="300" step="10" value="50" /></div>
+      <button id="btnMC" style="width:100%">Compute mean regret curves</button>
+      <div class="status" id="mcStatus"></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="arms" id="arms"></div>
+
+    <div class="panel">
+      <h2>Cumulative pseudo-regret R(t) = Σ (μ* − μ<sub>I<sub>s</sub></sub>)</h2>
+      <div class="sub">Solid lines show the current run. Dashed lines show the Monte Carlo mean. The grey dotted line is the Lai–Robbins asymptotic lower bound Σ<sub>k</sub> Δ<sub>k</sub> / KL(p<sub>k</sub>‖p*) · ln t.</div>
+      <canvas id="cvRegret"></canvas>
+    </div>
+
+    <div class="two">
+      <div class="panel">
+        <h2>UCB1: empirical means μ̂<sub>k</sub> and confidence bonus</h2>
+        <div class="sub">Filled bars are μ̂<sub>k</sub>. Whiskers reach the UCB index μ̂<sub>k</sub> + c·√(ln t / N<sub>k</sub>). Dashed outlines are the true p<sub>k</sub>.</div>
+        <canvas id="cvUCB"></canvas>
+      </div>
+      <div class="panel">
+        <h2>Thompson Sampling: Beta posteriors over p<sub>k</sub></h2>
+        <div class="sub">Each curve is Beta(α₀+S<sub>k</sub>, β₀+F<sub>k</sub>). Triangles mark the true p<sub>k</sub>. The thick curve is the best preset.</div>
+        <canvas id="cvTS"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Scoreboard</h2>
+      <table id="score"></table>
+    </div>
+
+    <div class="panel explain">
+      <h2>What you are looking at</h2>
+      <p><b>Task.</b> The SO-101 follower arm repeatedly grasps the same cube using one of <i>K</i> closing-force presets (STS3215 torque or goal-current limits on the <code>gripper</code> joint). Each attempt is Bernoulli: success (cube lifted) or failure. Failures show up in two ways. If the force is <b>below</b> the unknown ideal force f*, the cube <span style="color:#b91c1c">slips</span>. If the force is <b>above</b> it, the cube gets <span style="color:#b91c1c">crushed</span> or the servo overloads. The other joints (<code>shoulder_lift</code>, <code>elbow_flex</code>, <code>wrist_flex</code>) are driven by 2-link inverse kinematics so the gripper stays vertical. <code>shoulder_pan</code> and <code>wrist_roll</code> stay at 0 in this side view.</p>
+      <p><b>UCB1 (optimism in the face of uncertainty).</b> Pull every arm once, then pick
+        <span class="formula">I<sub>t</sub> = argmax<sub>k</sub> [ μ̂<sub>k</sub> + c · √( ln t / N<sub>k</sub> ) ]</span>
+        The bonus comes from Hoeffding's inequality. c = √2 gives classic UCB1 with regret O(√(K T ln T)) in the worst case and O(Σ ln T / Δ<sub>k</sub>) when the gaps are fixed. If you set c = 0, UCB becomes pure greedy and can lock onto a bad preset forever. Watch its regret grow linearly.</p>
+      <p><b>Thompson Sampling (Bayesian probability matching).</b> Keep a Beta(α, β) posterior for each preset. At each step, draw one sample p̃<sub>k</sub> from every posterior and act greedily on the samples:
+        <span class="formula">p̃<sub>k</sub> ~ Beta(α₀ + S<sub>k</sub>, β₀ + F<sub>k</sub>), &nbsp; I<sub>t</sub> = argmax<sub>k</sub> p̃<sub>k</sub></span>
+        Each arm gets explored in proportion to the posterior probability that it is optimal. Empirically TS often gets close to the Lai–Robbins bound.</p>
+      <p><b>Things to try.</b></p>
+      <ol>
+        <li>Set <b>c = 0</b>, click 🎲 a few times, and compare greedy UCB with c = 1.41.</li>
+        <li>Shrink the <b>reward gap</b> to about 0.08. Every algorithm then needs many more attempts, matching the 1/Δ dependence in the regret bounds.</li>
+        <li>Give Thompson a <b>pessimistic prior</b> (α₀ = 1, β₀ = 10), then an optimistic one (α₀ = 10, β₀ = 1). Optimistic priors make TS explore more at the start.</li>
+        <li>Run the <b>Monte Carlo average</b> with T = 3000. A single run is noisy, but the mean curves should bend like ln t for UCB and TS and stay straight for fixed-ε greedy.</li>
+      </ol>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+// ---------- Utilities ----------
+const $ = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, u) => a + (b - a) * u;
+const ease = u => u * u * (3 - 2 * u);
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function randn(r) { let u = 0; while (u === 0) u = r(); const v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function gammaSample(k, r) { // Marsaglia–Tsang
+  if (k < 1) return gammaSample(k + 1, r) * Math.pow(r(), 1 / k);
+  const d = k - 1 / 3, c = 1 / Math.sqrt(9 * d);
+  for (;;) {
+    let x, v;
+    do { x = randn(r); v = 1 + c * x; } while (v <= 0);
+    v = v * v * v;
+    const u = r();
+    if (u < 1 - 0.0331 * x * x * x * x) return d * v;
+    if (Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v;
+  }
+}
+function betaSample(a, b, r) { const x = gammaSample(a, r), y = gammaSample(b, r); return x / (x + y); }
+function lgamma(z) {
+  const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - lgamma(1 - z);
+  z -= 1; let x = c[0];
+  for (let i = 1; i < 9; i++) x += c[i] / (z + i);
+  const t = z + 7.5;
+  return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+}
+const klBern = (p, q) => {
+  p = clamp(p, 1e-9, 1 - 1e-9); q = clamp(q, 1e-9, 1 - 1e-9);
+  return p * Math.log(p / q) + (1 - p) * Math.log((1 - p) / (1 - q));
+};
+function niceStep(max, n) {
+  const raw = Math.max(max, 1e-9) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+function prep(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  ctx.font = "11px system-ui, sans-serif";
+  return { ctx, w, h };
+}
+const armColor = (k, K) => `hsl(${(200 + k * 300 / Math.max(K - 1, 1)) % 360} 70% 45%)`;
+
+// ---------- State ----------
+const P = { K: 6, amp: 0.30, seed: 7, T: 1000, speed: 5, c: 1.41, a0: 1, b0: 1, eps: 0.10, showEps: true, runs: 50 };
+const ALG = [
+  { key: "ucb", name: "UCB1", color: "#2563eb" },
+  { key: "ts", name: "Thompson Sampling", color: "#ea580c" },
+  { key: "eps", name: "ε-greedy", color: "#16a34a" },
+];
+let env, agents, envRng, draws, running = false, acc = 0, lastTime = null, mc = null, dirty = true;
+
+function makeEnv() {
+  const r = mulberry32(P.seed * 9301 + 17);
+  const K = P.K, fmin = 2, fmax = 20;
+  const forces = Array.from({ length: K }, (_, k) => fmin + (fmax - fmin) * k / (K - 1));
+  const fstar = fmin + (fmax - fmin) * (0.2 + 0.6 * r());
+  const width = (fmax - fmin) * 0.30;
+  const base = 0.20 + 0.15 * r();
+  const p = forces.map(f => clamp(base + P.amp * Math.exp(-(((f - fstar) / width) ** 2)) + 0.03 * (r() - 0.5), 0.02, 0.97));
+  let bestK = 0; p.forEach((v, k) => { if (v > p[bestK]) bestK = k; });
+  const best = p[bestK];
+  let lrConst = 0;
+  p.forEach((v, k) => { if (k !== bestK && best - v > 1e-6) lrConst += (best - v) / klBern(v, best); });
+  env = { K, forces, fstar, p, bestK, best, lrConst };
+}
+
+function newAgent(key, salt) {
+  return { key, n: new Array(env.K).fill(0), s: new Array(env.K).fill(0), t: 0, cum: 0, regret: [0], opt: 0,
+           last: -1, lastR: null, samples: null, rng: mulberry32(P.seed * 7919 + salt * 104729 + 1), animStart: -1e9 };
+}
+function resetRun() {
+  envRng = mulberry32(P.seed * 31 + 5); draws = [];
+  agents = ALG.map((a, i) => newAgent(a.key, i + 1));
+  running = false; acc = 0; mc = null; $("mcStatus").textContent = ""; updatePlayBtn(); dirty = true;
+}
+function newTask(reseed) { if (reseed) P.seed = Math.floor(Math.random() * 1e6); makeEnv(); resetRun(); renderTruth(); }
+
+function choose(a) {
+  const K = env.K;
+  if (a.key === "ucb") {
+    for (let k = 0; k < K; k++) if (a.n[k] === 0) return k;
+    let bk = 0, bv = -Infinity;
+    for (let k = 0; k < K; k++) {
+      const v = a.s[k] / a.n[k] + P.c * Math.sqrt(Math.log(a.t + 1) / a.n[k]);
+      if (v > bv) { bv = v; bk = k; }
+    }
+    return bk;
+  }
+  if (a.key === "ts") {
+    let bk = 0, bv = -Infinity; a.samples = [];
+    for (let k = 0; k < K; k++) {
+      const v = betaSample(P.a0 + a.s[k], P.b0 + a.n[k] - a.s[k], a.rng);
+      a.samples.push(v);
+      if (v > bv) { bv = v; bk = k; }
+    }
+    return bk;
+  }
+  // ε-greedy (tries each arm once first)
+  for (let k = 0; k < K; k++) if (a.n[k] === 0) return k;
+  if (a.rng() < P.eps) return Math.floor(a.rng() * K);
+  let bk = 0, bv = -Infinity;
+  for (let k = 0; k < K; k++) { const v = a.s[k] / a.n[k]; if (v > bv) { bv = v; bk = k; } }
+  return bk;
+}
+
+function doStep() {
+  const t = agents[0].t;
+  if (t >= P.T) return false;
+  while (draws.length <= t) draws.push(Array.from({ length: env.K }, () => envRng())); // common random numbers
+  const now = performance.now();
+  for (const a of agents) {
+    const k = choose(a);
+    const r = draws[t][k] < env.p[k] ? 1 : 0;
+    a.n[k]++; a.s[k] += r; a.t++;
+    a.cum += env.best - env.p[k]; a.regret.push(a.cum);
+    if (k === env.bestK) a.opt++;
+    a.last = k; a.lastR = r; a.animStart = now;
+  }
+  dirty = true;
+  return true;
+}
+
+function runMC() {
+  const R = P.runs, T = P.T, K = env.K;
+  const sums = ALG.map(() => new Float64Array(T + 1));
+  for (let run = 0; run < R; run++) {
+    const er = mulberry32(P.seed * 31337 + run * 7919 + 3);
+    const ags = ALG.map((a, i) => newAgent(a.key, 1000 + run * 13 + i));
+    for (let t = 0; t < T; t++) {
+      const d = new Array(K); for (let k = 0; k < K; k++) d[k] = er();
+      for (let i = 0; i < ags.length; i++) {
+        const ag = ags[i], k = choose(ag);
+        const r = d[k] < env.p[k] ? 1 : 0;
+        ag.n[k]++; ag.s[k] += r; ag.t++; ag.cum += env.best - env.p[k];
+        sums[i][t + 1] += ag.cum;
+      }
+    }
+  }
+  mc = sums.map(s => Array.from(s, v => v / R));
+  dirty = true;
+}
+
+// ---------- SO-101 side-view arm (SVG) ----------
+const S = { x: 70, y: 150 }, L1 = 82, L2 = 92, L3 = 28;
+const CUBE = { x: 215, size: 24, top: 162 };
+const HOVER_Y = 92, GRASP_Y = 160, JAW_OPEN = 22, JAW_CONTACT = 12.5;
+
+function ik(Wx, Wy) {
+  const dx = Wx - S.x, dy = S.y - Wy;
+  const r = Math.min(Math.hypot(dx, dy), L1 + L2 - 0.01);
+  const cosE = clamp((r * r - L1 * L1 - L2 * L2) / (2 * L1 * L2), -1, 1);
+  const e = Math.acos(cosE);
+  const q1 = Math.atan2(dy, dx) + Math.atan2(L2 * Math.sin(e), L1 + L2 * Math.cos(e));
+  const q2 = q1 - e;
+  const P1 = { x: S.x + L1 * Math.cos(q1), y: S.y - L1 * Math.sin(q1) };
+  const P2 = { x: P1.x + L2 * Math.cos(q2), y: P1.y - L2 * Math.sin(q2) };
+  return { q1, q2, e, P1, P2 };
+}
+
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.appendChild(n); return n; }
+
+function createArmPanel(alg, idx) {
+  const div = document.createElement("div");
+  div.className = "panel arm"; div.id = "arm-" + alg.key;
+  div.innerHTML = `<div class="ph"><span class="dot" style="background:${alg.color}"></span>${alg.name}</div>`;
+  const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 320 210"); div.appendChild(svg);
+  el("rect", { x: 0, y: 186, width: 320, height: 24, fill: "#eadfca" }, svg);
+  el("line", { x1: 0, y1: 186, x2: 320, y2: 186, stroke: "#b9a988", "stroke-width": 1.5 }, svg);
+  el("rect", { x: 50, y: 158, width: 40, height: 28, rx: 5, fill: "#334155" }, svg);
+  el("rect", { x: 62, y: 146, width: 16, height: 14, rx: 3, fill: "#475569" }, svg);
+  const cubeG = el("g", {}, svg);
+  const cube = el("rect", { width: CUBE.size, height: CUBE.size, rx: 3, fill: "#f59e0b", stroke: "#b45309", "stroke-width": 1.5 }, cubeG);
+  const mk = (w, c) => el("line", { stroke: c, "stroke-width": w, "stroke-linecap": "round" }, svg);
+  const l1 = mk(11, alg.color), l2 = mk(9, alg.color), l3 = mk(6, "#475569");
+  const palm = mk(5, "#1f2937"), f1 = mk(4, "#1f2937"), f2 = mk(4, "#1f2937");
+  const jts = [0, 1, 2].map(() => el("circle", { r: 6, fill: "#fff", stroke: "#1f2937", "stroke-width": 2 }, svg));
+  const forceBg = el("rect", { x: 10, y: 10, width: 120, height: 8, rx: 4, fill: "#e2e8f0" }, svg);
+  const forceBar = el("rect", { x: 10, y: 10, width: 0, height: 8, rx: 4, fill: alg.color }, svg);
+  const fstarTick = el("line", { y1: 7, y2: 21, stroke: "#0f172a", "stroke-width": 1.5, "stroke-dasharray": "2 2" }, svg);
+  const forceTxt = el("text", { x: 136, y: 18, "font-size": 10, fill: "#334155" }, svg);
+  const outcomeTxt = el("text", { x: 300, y: 40, "font-size": 13, "font-weight": 700, "text-anchor": "end" }, svg);
+  const txt = document.createElement("div"); txt.className = "armtxt"; div.appendChild(txt);
+  $("arms").appendChild(div);
+  return { div, cube, cubeG, l1, l2, l3, palm, f1, f2, jts, forceBar, fstarTick, forceTxt, outcomeTxt, txt, idx };
+}
+let armPanels = [];
+
+function setLine(l, a, b) { l.setAttribute("x1", a.x); l.setAttribute("y1", a.y); l.setAttribute("x2", b.x); l.setAttribute("y2", b.y); }
+
+function renderArm(panel, a, now) {
+  const k = a.last;
+  const dur = clamp(0.85 / P.speed, 0, 1.4) * 1000;
+  let ph = (dur < 120 || k < 0) ? 1 : clamp((now - a.animStart) / dur, 0, 1);
+  if (!running && k >= 0 && dur >= 120 && now - a.animStart > dur) ph = 1;
+  let outcome = "none";
+  if (k >= 0) outcome = a.lastR ? "success" : (env.forces[k] < env.fstar ? "slip" : "crush");
+
+  // palm height
+  let palmY;
+  if (k < 0) palmY = HOVER_Y;
+  else if (ph < 0.35) palmY = lerp(HOVER_Y, GRASP_Y, ease(ph / 0.35));
+  else if (ph < 0.5) palmY = GRASP_Y;
+  else if (ph < 0.85) palmY = lerp(GRASP_Y, HOVER_Y, ease((ph - 0.5) / 0.35));
+  else palmY = HOVER_Y;
+
+  // jaw half-opening
+  const closed = outcome === "crush" ? 8.5 : JAW_CONTACT;
+  let jaw = JAW_OPEN;
+  if (k >= 0) {
+    if (ph >= 0.35 && ph < 0.5) jaw = lerp(JAW_OPEN, closed, (ph - 0.35) / 0.15);
+    else if (ph >= 0.5) jaw = closed;
+  }
+  if (outcome === "slip" && ph > 0.6) jaw = lerp(closed, JAW_CONTACT + 2, clamp((ph - 0.6) / 0.2, 0, 1));
+
+  const W = { x: CUBE.x, y: palmY - L3 };
+  const sol = ik(W.x, W.y);
+  const palmPt = { x: sol.P2.x, y: sol.P2.y + L3 };
+  setLine(panel.l1, S, sol.P1); setLine(panel.l2, sol.P1, sol.P2); setLine(panel.l3, sol.P2, palmPt);
+  setLine(panel.palm, { x: palmPt.x - jaw - 3, y: palmPt.y }, { x: palmPt.x + jaw + 3, y: palmPt.y });
+  setLine(panel.f1, { x: palmPt.x - jaw, y: palmPt.y }, { x: palmPt.x - jaw, y: palmPt.y + 22 });
+  setLine(panel.f2, { x: palmPt.x + jaw, y: palmPt.y }, { x: palmPt.x + jaw, y: palmPt.y + 22 });
+  [S, sol.P1, sol.P2].forEach((p, i) => { panel.jts[i].setAttribute("cx", p.x); panel.jts[i].setAttribute("cy", p.y); });
+
+  // cube
+  let cw = CUBE.size, ch = CUBE.size, cTop = CUBE.top, rot = 0, fill = "#f59e0b";
+  if (outcome === "success" && ph >= 0.5) cTop = palmPt.y + 2;
+  if (outcome === "crush" && ph >= 0.42) { const u = clamp((ph - 0.42) / 0.1, 0, 1); cw = lerp(CUBE.size, 17, u); ch = lerp(CUBE.size, 27, u); cTop = 186 - ch; fill = "#ef4444"; }
+  if (outcome === "slip" && ph >= 0.55) {
+    const u = clamp((ph - 0.55) / 0.12, 0, 1);
+    cTop = lerp(palmPt.y + 2, CUBE.top, u * u);
+    if (ph < 0.55 + 0.001) cTop = palmPt.y + 2;
+    rot = 12 * u;
+  } else if (outcome === "slip" && ph >= 0.5) cTop = palmPt.y + 2;
+  panel.cube.setAttribute("x", CUBE.x - cw / 2); panel.cube.setAttribute("y", cTop);
+  panel.cube.setAttribute("width", cw); panel.cube.setAttribute("height", ch); panel.cube.setAttribute("fill", fill);
+  panel.cubeG.setAttribute("transform", `rotate(${rot} ${CUBE.x} ${cTop + ch})`);
+
+  // force gauge
+  const f = k >= 0 ? env.forces[k] : 0;
+  panel.forceBar.setAttribute("width", 120 * f / 20);
+  panel.fstarTick.setAttribute("x1", 10 + 120 * env.fstar / 20); panel.fstarTick.setAttribute("x2", 10 + 120 * env.fstar / 20);
+  panel.forceTxt.textContent = k >= 0 ? `grip ${f.toFixed(1)} N (preset #${k + 1})` : "grip force (dashed = f*)";
+  if (k >= 0 && ph >= 0.6) {
+    panel.outcomeTxt.textContent = outcome === "success" ? "✓ lifted" : outcome === "slip" ? "✗ slipped" : "✗ crushed";
+    panel.outcomeTxt.setAttribute("fill", outcome === "success" ? "#15803d" : "#b91c1c");
+  } else panel.outcomeTxt.textContent = "";
+
+  // joint readout (approximate SO-101 convention, radians)
+  const shoulderLift = Math.PI / 2 - sol.q1, elbowFlex = sol.e, wristFlex = -Math.PI / 2 - sol.q2;
+  const gripRad = 1.75 * (jaw - 8) / (JAW_OPEN - 8);
+  const optPct = a.t ? (100 * a.opt / a.t).toFixed(1) : "0.0";
+  panel.txt.innerHTML =
+    `t = ${a.t} · regret ${a.cum.toFixed(1)} · optimal ${optPct}%<br>` +
+    `q = [pan 0.00, lift ${shoulderLift.toFixed(2)}, elbow ${elbowFlex.toFixed(2)}, wrist_flex ${wristFlex.toFixed(2)}, roll 0.00, gripper ${gripRad.toFixed(2)}] rad`;
+}
+
+// ---------- Charts ----------
+function drawRegret() {
+  const { ctx, w, h } = prep($("cvRegret"));
+  const m = { l: 50, r: 14, t: 12, b: 30 }, pw = w - m.l - m.r, phh = h - m.t - m.b, T = P.T;
+  const series = [];
+  ALG.forEach((a, i) => {
+    if (a.key === "eps" && !P.showEps) return;
+    series.push({ pts: agents[i].regret, color: a.color, width: 2.2, dash: [] });
+    if (mc) series.push({ pts: mc[i], color: a.color, width: 1.4, dash: [6, 4] });
+  });
+  let ymax = 2;
+  series.forEach(s => { for (const v of s.pts) if (v > ymax) ymax = v; });
+  ymax *= 1.1;
+  const X = t => m.l + pw * t / T, Y = v => m.t + phh - phh * v / ymax;
+  // grid
+  ctx.strokeStyle = "#eef2f7"; ctx.fillStyle = "#64748b"; ctx.lineWidth = 1;
+  const ys = niceStep(ymax, 5);
+  for (let v = 0; v <= ymax; v += ys) { ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(w - m.r, Y(v)); ctx.stroke(); ctx.textAlign = "right"; ctx.fillText(+v.toFixed(2), m.l - 6, Y(v) + 4); }
+  const xs = niceStep(T, 8);
+  for (let t = 0; t <= T; t += xs) { ctx.beginPath(); ctx.moveTo(X(t), m.t); ctx.lineTo(X(t), m.t + phh); ctx.stroke(); ctx.textAlign = "center"; ctx.fillText(t, X(t), h - m.b + 15); }
+  ctx.fillText("grasp attempt t", m.l + pw / 2, h - 3);
+  ctx.save(); ctx.translate(12, m.t + phh / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("cumulative regret", 0, 0); ctx.restore();
+  // Lai–Robbins
+  ctx.save(); ctx.beginPath(); ctx.rect(m.l, m.t, pw, phh); ctx.clip();
+  ctx.strokeStyle = "#94a3b8"; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let i = 0; i <= 200; i++) { const t = 1 + (T - 1) * i / 200; const v = env.lrConst * Math.log(t); i ? ctx.lineTo(X(t), Y(v)) : ctx.moveTo(X(t), Y(v)); }
+  ctx.stroke();
+  // series
+  series.forEach(s => {
+    ctx.strokeStyle = s.color; ctx.lineWidth = s.width; ctx.setLineDash(s.dash); ctx.beginPath();
+    const stride = Math.max(1, Math.floor(s.pts.length / 1500));
+    for (let t = 0; t < s.pts.length; t += stride) t ? ctx.lineTo(X(t), Y(s.pts[t])) : ctx.moveTo(X(t), Y(s.pts[t]));
+    ctx.lineTo(X(s.pts.length - 1), Y(s.pts[s.pts.length - 1]));
+    ctx.stroke();
+  });
+  ctx.restore(); ctx.setLineDash([]);
+  // legend
+  let lx = m.l + 10;
+  ALG.forEach((a, i) => {
+    if (a.key === "eps" && !P.showEps) return;
+    ctx.fillStyle = a.color; ctx.fillRect(lx, m.t + 6, 14, 3);
+    ctx.fillStyle = "#334155"; ctx.textAlign = "left";
+    const label = `${a.name}${a.key === "ucb" ? ` (c=${P.c.toFixed(2)})` : a.key === "eps" ? ` (ε=${P.eps.toFixed(2)})` : ""}`;
+    ctx.fillText(label, lx + 18, m.t + 11); lx += ctx.measureText(label).width + 34;
+  });
+}
+
+function drawUCB() {
+  const { ctx, w, h } = prep($("cvUCB"));
+  const a = agents[0], K = env.K, m = { l: 34, r: 10, t: 14, b: 34 }, pw = w - m.l - m.r, phh = h - m.t - m.b, ymax = 1.12;
+  const Y = v => m.t + phh - phh * clamp(v, 0, ymax) / ymax, slot = pw / K;
+  ctx.strokeStyle = "#eef2f7"; ctx.fillStyle = "#64748b";
+  for (let v = 0; v <= 1.001; v += 0.25) { ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(w - m.r, Y(v)); ctx.stroke(); ctx.textAlign = "right"; ctx.fillText(v.toFixed(2), m.l - 4, Y(v) + 4); }
+  for (let k = 0; k < K; k++) {
+    const x0 = m.l + slot * k + slot * 0.2, bw = slot * 0.6, cx = x0 + bw / 2;
+    // true p
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = "#475569"; ctx.lineWidth = 1.2;
+    ctx.strokeRect(x0, Y(env.p[k]), bw, Y(0) - Y(env.p[k])); ctx.setLineDash([]);
+    if (a.n[k] > 0) {
+      const mean = a.s[k] / a.n[k], idx = mean + P.c * Math.sqrt(Math.log(a.t + 1) / a.n[k]);
+      ctx.fillStyle = "rgba(37,99,235,0.55)"; ctx.fillRect(x0 + 3, Y(mean), bw - 6, Y(0) - Y(mean));
+      ctx.strokeStyle = "#1d4ed8"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, Y(mean)); ctx.lineTo(cx, Y(idx)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - 6, Y(idx)); ctx.lineTo(cx + 6, Y(idx)); ctx.stroke();
+      if (idx > ymax) { ctx.fillStyle = "#1d4ed8"; ctx.textAlign = "center"; ctx.fillText("↑" + idx.toFixed(2), cx, m.t + 8); }
+    } else { ctx.fillStyle = "#1d4ed8"; ctx.textAlign = "center"; ctx.fillText("∞ (untried)", cx, m.t + 8); }
+    if (k === a.last) { ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2.5; ctx.strokeRect(x0 - 3, m.t + 12, bw + 6, Y(0) - m.t - 12); }
+    ctx.fillStyle = k === env.bestK ? "#0f172a" : "#64748b"; ctx.textAlign = "center";
+    ctx.font = k === env.bestK ? "bold 11px system-ui" : "11px system-ui";
+    ctx.fillText(`${env.forces[k].toFixed(1)}N`, cx, h - m.b + 14);
+    ctx.font = "11px system-ui"; ctx.fillStyle = "#64748b";
+    ctx.fillText(`N=${a.n[k]}`, cx, h - m.b + 27);
+  }
+}
+
+function drawTS() {
+  const { ctx, w, h } = prep($("cvTS"));
+  const a = agents[1], K = env.K, m = { l: 34, r: 10, t: 12, b: 34 }, pw = w - m.l - m.r, phh = h - m.t - m.b;
+  const NX = 220, curves = [];
+  let maxPdf = 0;
+  for (let k = 0; k < K; k++) {
+    const al = P.a0 + a.s[k], be = P.b0 + a.n[k] - a.s[k], logB = lgamma(al) + lgamma(be) - lgamma(al + be), ys = [];
+    for (let i = 0; i <= NX; i++) {
+      const x = clamp(i / NX, 0.002, 0.998);
+      const v = Math.exp((al - 1) * Math.log(x) + (be - 1) * Math.log(1 - x) - logB);
+      ys.push(v); if (isFinite(v) && v > maxPdf) maxPdf = v;
+    }
+    curves.push(ys);
+  }
+  const ymax = Math.min(Math.max(maxPdf, 1), 40) * 1.08;
+  const X = x => m.l + pw * x, Y = v => m.t + phh - phh * Math.min(v, ymax) / ymax;
+  ctx.strokeStyle = "#eef2f7"; ctx.fillStyle = "#64748b";
+  for (let x = 0; x <= 1.001; x += 0.2) { ctx.beginPath(); ctx.moveTo(X(x), m.t); ctx.lineTo(X(x), m.t + phh); ctx.stroke(); ctx.textAlign = "center"; ctx.fillText(x.toFixed(1), X(x), h - m.b + 14); }
+  ctx.fillText("success probability p", m.l + pw / 2, h - 4);
+  ctx.save(); ctx.beginPath(); ctx.rect(m.l, m.t, pw, phh); ctx.clip();
+  curves.forEach((ys, k) => {
+    ctx.strokeStyle = armColor(k, K); ctx.lineWidth = k === env.bestK ? 3 : 1.5; ctx.globalAlpha = k === a.last ? 1 : 0.85;
+    ctx.beginPath(); ys.forEach((v, i) => { const px = X(i / NX), py = Y(isFinite(v) ? v : ymax); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); ctx.stroke();
+  });
+  ctx.globalAlpha = 1; ctx.restore();
+  // true p markers + last samples
+  for (let k = 0; k < K; k++) {
+    const x = X(env.p[k]); ctx.fillStyle = armColor(k, K);
+    ctx.beginPath(); ctx.moveTo(x, m.t + phh); ctx.lineTo(x - 5, m.t + phh + 8); ctx.lineTo(x + 5, m.t + phh + 8); ctx.closePath(); ctx.fill();
+    if (a.samples) { ctx.beginPath(); ctx.arc(X(a.samples[k]), m.t + 6, k === a.last ? 4.5 : 3, 0, 2 * Math.PI); ctx.fill(); }
+  }
+  // legend
+  ctx.textAlign = "right";
+  for (let k = 0; k < K; k++) { ctx.fillStyle = armColor(k, K); ctx.fillText(`#${k + 1} ${env.forces[k].toFixed(1)}N`, w - m.r - 4, m.t + 22 + k * 13); }
+  ctx.fillStyle = "#64748b"; ctx.textAlign = "left"; ctx.fillText("● = this step's posterior samples p̃ₖ", m.l + 4, m.t + 22);
+}
+
+function renderScore() {
+  const rows = ALG.filter(a => a.key !== "eps" || P.showEps).map(alg => {
+    const a = agents[ALG.indexOf(alg)];
+    let most = 0; a.n.forEach((v, k) => { if (v > a.n[most]) most = k; });
+    const succ = a.s.reduce((x, y) => x + y, 0);
+    return `<tr><td><span class="dot" style="background:${alg.color}"></span> ${alg.name}</td><td>${a.t}</td><td>${succ}</td><td>${a.cum.toFixed(2)}</td><td>${a.t ? (100 * a.opt / a.t).toFixed(1) : "0.0"}%</td><td>#${most + 1} (${env.forces[most].toFixed(1)} N)</td></tr>`;
+  });
+  $("score").innerHTML = `<tr><th>Algorithm</th><th>Attempts</th><th>Lifts</th><th>Pseudo-regret</th><th>% optimal preset</th><th>Most-used preset</th></tr>` + rows.join("");
+}
+function renderTruth() {
+  $("truth").innerHTML = `Hidden ground truth: ideal grip <b>f* ≈ ${env.fstar.toFixed(1)} N</b>. Best preset is <b>#${env.bestK + 1}</b> (${env.forces[env.bestK].toFixed(1)} N, p* = ${env.best.toFixed(2)}).<br>` +
+    `True p<sub>k</sub>: ${env.p.map((v, k) => (k === env.bestK ? `<b>${v.toFixed(2)}</b>` : v.toFixed(2))).join(" · ")}`;
+}
+
+// ---------- Controls ----------
+function speedFromSlider(v) { return 0.5 * Math.pow(1000, v / 100); }
+function updatePlayBtn() { $("btnPlay").textContent = running ? "⏸ Pause" : "▶ Play"; }
+function bindSlider(id, key, fmt, onChange) {
+  const s = $(id), lab = $("v" + id.slice(1));
+  const upd = () => { const v = parseFloat(s.value); P[key] = v; lab.textContent = fmt(v); };
+  upd();
+  s.addEventListener("input", () => { upd(); onChange && onChange(); });
+}
+bindSlider("sK", "K", v => v, () => newTask(false));
+bindSlider("sAmp", "amp", v => v.toFixed(2), () => newTask(false));
+bindSlider("sT", "T", v => v, () => resetRun());
+bindSlider("sC", "c", v => v.toFixed(2) + (Math.abs(v - Math.SQRT2) < 0.01 ? " (√2)" : v === 0 ? " (greedy)" : ""), () => resetRun());
+bindSlider("sA0", "a0", v => v.toFixed(1), () => resetRun());
+bindSlider("sB0", "b0", v => v.toFixed(1), () => resetRun());
+bindSlider("sEps", "eps", v => v.toFixed(2), () => resetRun());
+bindSlider("sRuns", "runs", v => v);
+(function () {
+  const s = $("sSpeed"), upd = () => { P.speed = speedFromSlider(+s.value); $("vSpeed").textContent = P.speed < 10 ? P.speed.toFixed(1) + " steps/s" : Math.round(P.speed) + " steps/s"; };
+  upd(); s.addEventListener("input", upd);
+})();
+$("cEps").addEventListener("change", e => { P.showEps = e.target.checked; $("arm-eps").style.display = P.showEps ? "" : "none"; dirty = true; });
+$("btnPlay").addEventListener("click", () => { if (agents[0].t >= P.T) resetRun(); running = !running; lastTime = null; updatePlayBtn(); });
+$("btnStep").addEventListener("click", () => { running = false; updatePlayBtn(); doStep(); });
+$("btnReset").addEventListener("click", resetRun);
+$("btnTask").addEventListener("click", () => newTask(true));
+$("btnMC").addEventListener("click", () => {
+  $("mcStatus").textContent = `Running ${P.runs} runs × ${P.T} steps…`;
+  setTimeout(() => {
+    const t0 = performance.now(); runMC();
+    const fin = ALG.map((a, i) => `${a.name}: ${mc[i][P.T].toFixed(1)}`).join(" · ");
+    $("mcStatus").textContent = `Done in ${((performance.now() - t0) / 1000).toFixed(2)} s. Mean R(T): ${fin}`;
+  }, 30);
+});
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.key !== " ") return;
+  if (e.key === " ") { e.preventDefault(); $("btnPlay").click(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); $("btnStep").click(); }
+  else if (e.key === "r" || e.key === "R") resetRun();
+});
+window.addEventListener("resize", () => { dirty = true; });
+
+// ---------- Main loop ----------
+function frame(now) {
+  if (running) {
+    if (lastTime !== null) {
+      acc += Math.min((now - lastTime) / 1000, 0.25) * P.speed;
+      let n = 0;
+      while (acc >= 1 && n < 2000) { if (!doStep()) { running = false; updatePlayBtn(); acc = 0; break; } acc -= 1; n++; }
+    }
+    lastTime = now;
+  }
+  armPanels.forEach(p => renderArm(p, agents[p.idx], now));
+  if (dirty) { drawRegret(); drawUCB(); drawTS(); renderScore(); dirty = false; }
+  requestAnimationFrame(frame);
+}
+
+makeEnv(); resetRun(); renderTruth();
+armPanels = ALG.map((a, i) => createArmPanel(a, i));
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
